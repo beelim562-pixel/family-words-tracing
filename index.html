@@ -98,6 +98,8 @@
         <input id="player-name" type="text" maxlength="18" autocomplete="off" spellcheck="false" placeholder="Type your name" class="w-full border-4 border-indigo-200 rounded-2xl px-4 py-3 text-xl font-black text-center text-slate-800">
         <p class="font-black text-slate-700 text-center">Pick a pen colour</p>
         <div id="pen-swatches" class="flex flex-wrap justify-center gap-3"></div>
+        <p id="start-reward-label" class="hidden font-black text-slate-700 text-center">Your reward pens</p>
+        <div id="start-reward-showcase" class="grid grid-cols-3 gap-2"></div>
         <button id="player-start" disabled class="bubble-btn w-full bg-emerald-500 hover:bg-emerald-600 text-white font-black py-3 rounded-2xl text-2xl disabled:opacity-40 disabled:pointer-events-none">Start</button>
     </div>
 </div>
@@ -122,6 +124,7 @@
         <button id="world-restart" class="hud-btn" title="Restart"><i class="fa-solid fa-rotate-right"></i></button>
         <button id="world-music" class="hud-btn" title="Music"><i class="fa-solid fa-music" id="world-music-icon"></i></button>
         <button id="world-pause" class="hud-btn" title="Pause"><i class="fa-solid fa-pause" id="world-pause-icon"></i></button>
+        <button id="world-pen" class="hud-btn" title="Pen"><i class="fa-solid fa-pen"></i></button>
     </div>
     <div class="absolute top-3 left-1/2 -translate-x-1/2 text-center z-40">
         <p id="world-stage" class="text-white font-black text-xl drop-shadow">Level 1-1</p>
@@ -166,6 +169,37 @@
     </div>
 </div>
 
+<div id="vocab-recap" class="hidden absolute inset-0 z-[85] flex items-center justify-center bg-black/50 p-3">
+    <div class="bg-white rounded-3xl w-full max-w-[400px] p-6 flex flex-col items-center gap-3 shadow-2xl">
+        <p class="font-black text-slate-500 text-lg">Say it again</p>
+        <div id="recap-pic" class="text-7xl leading-none"></div>
+        <p id="recap-word" class="text-4xl font-black text-indigo-700 text-center"></p>
+        <button id="recap-speak" type="button" class="bubble-btn bg-amber-500 hover:bg-amber-600 text-white font-black py-3 px-5 rounded-2xl text-xl">
+            <i class="fa-solid fa-volume-high"></i>
+        </button>
+        <button id="recap-next" type="button" class="bubble-btn w-full bg-emerald-500 hover:bg-emerald-600 text-white font-black py-3 rounded-2xl text-2xl">Next</button>
+    </div>
+</div>
+
+<div id="reward-modal" class="hidden absolute inset-0 z-[86] flex items-center justify-center bg-black/50 p-3">
+    <div class="bg-white rounded-3xl w-full max-w-[440px] p-5 flex flex-col items-center gap-3 shadow-2xl">
+        <p class="font-black text-2xl text-slate-800 text-center">Pick a reward pen!</p>
+        <p class="font-bold text-slate-500 text-center">You finished the level</p>
+        <div id="reward-cards" class="grid grid-cols-3 gap-2 w-full"></div>
+    </div>
+</div>
+
+<div id="pen-picker" class="hidden absolute inset-0 z-[88] flex items-center justify-center bg-black/50 p-3">
+    <div class="bg-white rounded-3xl w-full max-w-[460px] p-5 flex flex-col gap-3 shadow-2xl max-h-[90vh] overflow-y-auto">
+        <p class="font-black text-2xl text-slate-800 text-center">Choose a pen</p>
+        <p class="font-bold text-slate-500">Colours</p>
+        <div id="pen-picker-colors" class="flex flex-wrap justify-center gap-2"></div>
+        <p class="font-black text-slate-700 pt-1">Reward pens</p>
+        <div id="pen-picker-rewards" class="grid grid-cols-3 gap-2"></div>
+        <button id="pen-picker-done" type="button" class="bubble-btn w-full bg-emerald-500 hover:bg-emerald-600 text-white font-black py-3 rounded-2xl text-xl">Done</button>
+    </div>
+</div>
+
 <div id="trace-view" class="hidden h-screen w-screen overflow-hidden flex flex-col justify-between items-center p-2 sm:p-4 gradient-bg">
 
     <header id="trace-header" class="w-full max-w-4xl flex justify-between items-center bg-white/80 backdrop-blur-md rounded-3xl p-2.5 sm:p-4 shadow-lg border-2 border-white/90">
@@ -185,6 +219,9 @@
         </div>
 
         <div class="flex gap-2">
+            <button id="pen-btn" class="bubble-btn bg-sky-600 hover:bg-sky-700 text-white font-bold py-2 sm:py-2.5 px-3 sm:px-4 rounded-2xl text-base sm:text-lg flex items-center justify-center gap-1.5" title="Change pen">
+                <i class="fa-solid fa-pen"></i>
+            </button>
             <button id="speaker-btn" class="bubble-btn bg-amber-500 hover:bg-amber-600 text-white font-bold py-2 sm:py-2.5 px-3 sm:px-4 rounded-2xl text-base sm:text-lg flex items-center justify-center gap-1.5" title="Pronounce Letter">
                 <i class="fa-solid fa-volume-high"></i>
             </button>
@@ -620,6 +657,13 @@
         ];
         let playerName = '';
         let penColor = '#1d4ed8';
+        let penStyle = 'solid';
+        let unlockedPens = [];
+        const REWARD_PENS = [
+            { id: 'rainbow', name: 'Rainbow', emoji: '🌈' },
+            { id: 'glitter', name: 'Glitter', emoji: '✨' },
+            { id: 'stars', name: 'Stars', emoji: '⭐' }
+        ];
         const PEN_COLORS = [
             { name: 'Blue', hex: '#1d4ed8' },
             { name: 'Navy', hex: '#1e3a8a' },
@@ -665,10 +709,12 @@
                 const s = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}');
                 if (s.unlocked) unlockedStage = s.unlocked;
                 if (s.done) stageDone = { 1: s.done[1] || [], 2: s.done[2] || [], 3: s.done[3] || [] };
+                if (Array.isArray(s.pens)) unlockedPens = s.pens;
+                if (s.penStyle) penStyle = s.penStyle;
             } catch (e) {}
         }
         function writeSave() {
-            localStorage.setItem(SAVE_KEY, JSON.stringify({ unlocked: unlockedStage, done: stageDone }));
+            localStorage.setItem(SAVE_KEY, JSON.stringify({ unlocked: unlockedStage, done: stageDone, pens: unlockedPens, penStyle }));
         }
 
         function currentTemplate() {
@@ -715,6 +761,19 @@
             return stroke.map(p => ({ x: 50 + (p.x - 50) * sx + dx, y: 50 + (p.y - 50) * yScale }));
         }
 
+        function glyphBounds(ch) {
+            const t = LETTER_TEMPLATES[ch];
+            let minX = 100, maxX = 0;
+            (t && t.strokes || []).forEach(st => (st || []).forEach(p => {
+                if (p && p.x != null) {
+                    minX = Math.min(minX, p.x);
+                    maxX = Math.max(maxX, p.x);
+                }
+            }));
+            if (!(maxX > minX)) { minX = 30; maxX = 70; }
+            return { minX, maxX, width: maxX - minX };
+        }
+
         function buildWordTemplate(word) {
             const chars = [...word];
             const letterCount = chars.filter(ch => ch !== ' ' && LETTER_TEMPLATES[ch]).length;
@@ -730,19 +789,35 @@
                 sy = 0.95;
                 sx = sy / aspect;
             }
-            const gap = slot * 0.4;
-            const extra = chars.length - letterCount;
-            let x = 50 - (n * slot + extra * gap) / 2;
+            const units = chars.map(ch => {
+                if (ch === ' ' || !LETTER_TEMPLATES[ch]) return { space: true, w: slot * 0.35 };
+                const b = glyphBounds(ch);
+                return { space: false, ch, b, w: b.width * sx };
+            });
+            const gap = Math.max(1.1, slot * 0.06);
+            let total = units.reduce((s, u) => s + u.w, 0) + gap * Math.max(0, n - 1);
+            if (total > usable && total > 0) {
+                const k = usable / total;
+                sx *= k;
+                sy *= k;
+                units.forEach(u => {
+                    if (u.space) u.w *= k;
+                    else u.w = u.b.width * sx;
+                });
+                total = usable;
+            }
+            const gap2 = total >= usable ? gap * (usable / (total || 1)) : gap;
+            const packed = units.reduce((s, u) => s + u.w, 0) + gap2 * Math.max(0, n - 1);
+            let x = 50 - packed / 2;
             const strokes = [];
-            chars.forEach(ch => {
-                const t = LETTER_TEMPLATES[ch];
-                if (ch === ' ' || !t) {
-                    x += gap;
+            units.forEach(u => {
+                if (u.space) {
+                    x += u.w;
                     return;
                 }
-                const dx = x + slot / 2 - 50;
-                t.strokes.forEach(st => strokes.push(offsetStroke(st, dx, sx, sy)));
-                x += slot;
+                const dx = x - 50 * (1 - sx) - u.b.minX * sx;
+                LETTER_TEMPLATES[u.ch].strokes.forEach(st => strokes.push(offsetStroke(st, dx, sx, sy)));
+                x += u.w + gap2;
             });
             return { strokes };
         }
@@ -1081,19 +1156,94 @@
             gtx.restore();
         }
 
-        function drawUserStrokes() {
-            if (userPoints.length < 2) return;
-            ctx.lineCap = 'round';
-            ctx.lineJoin = 'round';
-            ctx.strokeStyle = penColor;
-            ctx.lineWidth = currentStage === 2 ? 16 : 16;
-            ctx.beginPath();
-            for (let i = 0; i < userPoints.length; i++) {
-                const pt = userPoints[i];
-                if (i === 0 || pt.isNewStroke) ctx.moveTo(pt.x, pt.y);
-                else ctx.lineTo(pt.x, pt.y);
+        function drawStar(gtx, x, y, r, color) {
+            gtx.save();
+            gtx.fillStyle = color;
+            gtx.beginPath();
+            for (let i = 0; i < 5; i++) {
+                const a = -Math.PI / 2 + i * Math.PI * 2 / 5;
+                const b = a + Math.PI / 5;
+                const x1 = x + Math.cos(a) * r;
+                const y1 = y + Math.sin(a) * r;
+                const x2 = x + Math.cos(b) * r * 0.4;
+                const y2 = y + Math.sin(b) * r * 0.4;
+                if (i === 0) gtx.moveTo(x1, y1);
+                else gtx.lineTo(x1, y1);
+                gtx.lineTo(x2, y2);
             }
-            ctx.stroke();
+            gtx.closePath();
+            gtx.fill();
+            gtx.restore();
+        }
+
+        function drawUserStrokes(gtx, points, ox, oy, lw) {
+            gtx = gtx || ctx;
+            points = points || userPoints;
+            ox = ox || 0;
+            oy = oy || 0;
+            lw = lw || 16;
+            if (points.length < 2) return;
+            gtx.lineCap = 'round';
+            gtx.lineJoin = 'round';
+            const X = p => p.x - ox;
+            const Y = p => p.y - oy;
+            if (penStyle === 'rainbow') {
+                for (let i = 1; i < points.length; i++) {
+                    const a = points[i - 1];
+                    const b = points[i];
+                    if (b.isNewStroke) continue;
+                    gtx.strokeStyle = `hsl(${(i * 11) % 360} 90% 45%)`;
+                    gtx.lineWidth = lw;
+                    gtx.beginPath();
+                    gtx.moveTo(X(a), Y(a));
+                    gtx.lineTo(X(b), Y(b));
+                    gtx.stroke();
+                }
+                return;
+            }
+            if (penStyle === 'glitter') {
+                gtx.strokeStyle = '#d97706';
+                gtx.lineWidth = lw;
+                gtx.beginPath();
+                for (let i = 0; i < points.length; i++) {
+                    const pt = points[i];
+                    if (i === 0 || pt.isNewStroke) gtx.moveTo(X(pt), Y(pt));
+                    else gtx.lineTo(X(pt), Y(pt));
+                }
+                gtx.stroke();
+                for (let i = 0; i < points.length; i += 3) {
+                    const pt = points[i];
+                    gtx.fillStyle = i % 6 === 0 ? '#fde68a' : '#fbcfe8';
+                    gtx.beginPath();
+                    gtx.arc(X(pt) + ((i * 13) % 7) - 3, Y(pt) + ((i * 7) % 7) - 3, 2.2, 0, Math.PI * 2);
+                    gtx.fill();
+                }
+                return;
+            }
+            if (penStyle === 'stars') {
+                gtx.strokeStyle = '#b45309';
+                gtx.lineWidth = Math.max(6, lw * 0.5);
+                gtx.beginPath();
+                for (let i = 0; i < points.length; i++) {
+                    const pt = points[i];
+                    if (i === 0 || pt.isNewStroke) gtx.moveTo(X(pt), Y(pt));
+                    else gtx.lineTo(X(pt), Y(pt));
+                }
+                gtx.stroke();
+                for (let i = 0; i < points.length; i += 5) {
+                    drawStar(gtx, X(points[i]), Y(points[i]), 7, i % 10 === 0 ? '#f59e0b' : '#fde047');
+                }
+                return;
+            }
+            gtx.strokeStyle = penColor;
+            gtx.lineWidth = lw;
+            gtx.beginPath();
+            for (let i = 0; i < points.length; i++) {
+                const pt = points[i];
+                if (i === 0 || pt.isNewStroke) gtx.moveTo(X(pt), Y(pt));
+                else gtx.lineTo(X(pt), Y(pt));
+            }
+            gtx.stroke();
         }
 
         function bakeTemplate() {
@@ -1595,19 +1745,7 @@
             off.width = Math.ceil(w);
             off.height = Math.ceil(h);
             const o = off.getContext('2d');
-            o.lineCap = 'round';
-            o.lineJoin = 'round';
-            o.strokeStyle = penColor;
-            o.lineWidth = 14;
-            o.beginPath();
-            for (let i = 0; i < userPoints.length; i++) {
-                const pt = userPoints[i];
-                const x = pt.x - minX;
-                const y = pt.y - minY;
-                if (i === 0 || pt.isNewStroke) o.moveTo(x, y);
-                else o.lineTo(x, y);
-            }
-            o.stroke();
+            drawUserStrokes(o, userPoints, minX, minY, 14);
             return off.toDataURL('image/png');
         }
 
@@ -1869,27 +2007,70 @@
                 const hero = document.getElementById('hero');
                 hero.style.transition = 'bottom 0.4s ease-in';
                 hero.style.bottom = '18%';
-                if (allDone) {
-                    document.getElementById('cheer-text').textContent = currentStage < 3 ? 'Level complete!' : 'All done!';
-                    document.getElementById('cheer-word').textContent = currentStage < 3 ? 'Next level unlocked' : 'Family words';
-                    document.getElementById('cheer-banner').classList.remove('hidden');
-                    hero.classList.add('hero-paused');
-                    worldMode = 'cheer';
-                    running = false;
-                    setTimeout(() => {
-                        document.getElementById('cheer-banner').classList.add('hidden');
-                        if (currentStage < 3) selectedStage = currentStage + 1;
-                        showStation();
-                    }, 1800);
-                } else {
-                    setTimeout(() => {
-                        hero.style.transition = '';
-                        hero.classList.remove('hero-paused');
-                        worldMode = 'run';
-                        running = true;
-                    }, 420);
-                }
-            }, 2200);
+                showVocabRecap(w, () => afterVocabRecap(allDone));
+            }, 1800);
+        }
+
+        let recapAfter = null;
+
+        function showVocabRecap(w, after) {
+            recapAfter = after;
+            const pic = document.getElementById('recap-pic');
+            if (typeof w.emoji === 'string' && w.emoji.trim().startsWith('<')) pic.innerHTML = w.emoji;
+            else pic.textContent = w.emoji || '';
+            document.getElementById('recap-word').textContent = w.word;
+            document.getElementById('vocab-recap').classList.remove('hidden');
+            sound.speakWord(w.word);
+            setTimeout(() => sound.speakWord(w.word), 1200);
+        }
+
+        function hideVocabRecap() {
+            document.getElementById('vocab-recap').classList.add('hidden');
+            const fn = recapAfter;
+            recapAfter = null;
+            if (fn) fn();
+        }
+
+        function afterVocabRecap(allDone) {
+            const hero = document.getElementById('hero');
+            if (allDone) {
+                hero.classList.add('hero-paused');
+                worldMode = 'cheer';
+                running = false;
+                if (currentStage < 3) selectedStage = currentStage + 1;
+                showRewardPicker();
+            } else {
+                setTimeout(() => {
+                    hero.style.transition = '';
+                    hero.classList.remove('hero-paused');
+                    worldMode = 'run';
+                    running = true;
+                }, 420);
+            }
+        }
+
+        function showRewardPicker() {
+            const box = document.getElementById('reward-cards');
+            box.innerHTML = '';
+            const choices = REWARD_PENS.filter(p => !unlockedPens.includes(p.id));
+            const list = choices.length ? choices : REWARD_PENS;
+            list.forEach(p => {
+                const b = document.createElement('button');
+                b.type = 'button';
+                b.className = 'bubble-btn bg-slate-50 border-4 border-indigo-200 rounded-2xl py-4 flex flex-col items-center gap-1';
+                b.innerHTML = `<span class="text-4xl">${p.emoji}</span><span class="font-black text-slate-700">${p.name}</span>${rewardPreviewHtml(p.id)}`;
+                b.onclick = () => pickReward(p.id);
+                box.appendChild(b);
+            });
+            document.getElementById('reward-modal').classList.remove('hidden');
+        }
+
+        function pickReward(id) {
+            if (!unlockedPens.includes(id)) unlockedPens.push(id);
+            penStyle = id;
+            writeSave();
+            document.getElementById('reward-modal').classList.add('hidden');
+            showStation();
         }
 
         function finishWordLevel() {
@@ -2019,6 +2200,12 @@
         });
 
         document.getElementById('world-home').addEventListener('click', showStation);
+        document.getElementById('world-pen').addEventListener('click', openPenPicker);
+        document.getElementById('pen-btn').addEventListener('click', openPenPicker);
+        document.getElementById('pen-picker-done').addEventListener('click', () => {
+            document.getElementById('pen-picker').classList.add('hidden');
+            if (typeof render === 'function') render();
+        });
         document.getElementById('world-restart').addEventListener('click', resetWorld);
         document.getElementById('world-pause').addEventListener('click', () => {
             running = !running;
@@ -2033,6 +2220,11 @@
         });
 
         document.getElementById('station-enter').addEventListener('click', enterStage);
+        document.getElementById('recap-next').addEventListener('click', hideVocabRecap);
+        document.getElementById('recap-speak').addEventListener('click', () => {
+            const w = document.getElementById('recap-word').textContent;
+            if (w) sound.speakWord(w);
+        });
         document.getElementById('order-clear').addEventListener('click', () => {
             orderBank = orderBank.concat(orderSlots.filter(Boolean));
             orderSlots = orderSlots.map(() => null);
@@ -2048,23 +2240,93 @@
             updateWorldHud();
         }
 
+        function rewardPreviewHtml(id) {
+            if (id === 'rainbow') return '<div class="h-3 w-full rounded-full" style="background:linear-gradient(90deg,#ef4444,#f59e0b,#eab308,#22c55e,#3b82f6,#a855f7)"></div>';
+            if (id === 'glitter') return '<div class="h-3 w-full rounded-full bg-amber-500 shadow-[0_0_10px_#fde68a]"></div>';
+            return '<p class="text-lg leading-none">⭐⭐⭐</p>';
+        }
+
+        function renderRewardShowcase(box, { pickable }) {
+            if (!box) return;
+            box.innerHTML = '';
+            REWARD_PENS.forEach(p => {
+                const on = unlockedPens.includes(p.id);
+                const b = document.createElement('button');
+                b.type = 'button';
+                b.disabled = pickable && !on;
+                b.className = `rounded-2xl border-4 p-2 flex flex-col items-center gap-1 ${
+                    penStyle === p.id ? 'border-indigo-600 bg-indigo-50' : 'border-indigo-200 bg-slate-50'
+                } ${!on ? 'opacity-50' : ''}`;
+                b.innerHTML = `
+                    <span class="text-3xl">${p.emoji}</span>
+                    <span class="font-black text-sm text-slate-700">${p.name}</span>
+                    ${rewardPreviewHtml(p.id)}
+                    ${on ? '' : '<span class="text-xs font-bold text-slate-400"><i class="fa-solid fa-lock"></i></span>'}
+                `;
+                if (pickable && on) {
+                    b.onclick = () => {
+                        penStyle = p.id;
+                        writeSave();
+                        fillPenPicker();
+                        initPenSwatches();
+                    };
+                }
+                box.appendChild(b);
+            });
+        }
+
+        function fillPenPicker() {
+            const colors = document.getElementById('pen-picker-colors');
+            if (!colors) return;
+            colors.innerHTML = '';
+            PEN_COLORS.forEach(c => {
+                const b = document.createElement('button');
+                b.type = 'button';
+                b.className = 'pen-swatch' + (penStyle === 'solid' && penColor === c.hex ? ' selected' : '');
+                b.style.background = c.hex;
+                b.title = c.name;
+                b.onclick = () => {
+                    penColor = c.hex;
+                    penStyle = 'solid';
+                    writeSave();
+                    fillPenPicker();
+                    initPenSwatches();
+                };
+                colors.appendChild(b);
+            });
+            renderRewardShowcase(document.getElementById('pen-picker-rewards'), { pickable: true });
+        }
+
+        function openPenPicker() {
+            fillPenPicker();
+            document.getElementById('pen-picker').classList.remove('hidden');
+        }
+
         function initPenSwatches() {
             const box = document.getElementById('pen-swatches');
             box.innerHTML = '';
             PEN_COLORS.forEach(c => {
                 const b = document.createElement('button');
                 b.type = 'button';
-                b.className = 'pen-swatch' + (c.hex === penColor ? ' selected' : '');
+                b.className = 'pen-swatch' + (penStyle === 'solid' && c.hex === penColor ? ' selected' : '');
                 b.style.background = c.hex;
                 b.title = c.name;
                 b.setAttribute('aria-label', c.name);
                 b.onclick = () => {
                     penColor = c.hex;
+                    penStyle = 'solid';
                     box.querySelectorAll('.pen-swatch').forEach(el => el.classList.remove('selected'));
                     b.classList.add('selected');
+                    renderRewardShowcase(document.getElementById('start-reward-showcase'), { pickable: true });
                 };
                 box.appendChild(b);
             });
+            const hasReward = unlockedPens.length > 0;
+            const lab = document.getElementById('start-reward-label');
+            const show = document.getElementById('start-reward-showcase');
+            if (lab) lab.classList.toggle('hidden', !hasReward);
+            renderRewardShowcase(show, { pickable: true });
+            if (show && !hasReward) show.innerHTML = '';
         }
 
         function tryEnableStart() {
