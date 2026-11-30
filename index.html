@@ -94,6 +94,14 @@
             -webkit-user-select: auto;
             -webkit-touch-callout: default;
         }
+        #work-print-frame {
+            position: fixed;
+            right: 0;
+            bottom: 0;
+            width: 0;
+            height: 0;
+            border: 0;
+        }
     </style>
 </head>
 <body class="h-screen w-screen overflow-hidden">
@@ -132,6 +140,7 @@
         <button id="world-music" class="hud-btn" title="Music"><i class="fa-solid fa-music" id="world-music-icon"></i></button>
         <button id="world-pause" class="hud-btn" title="Pause"><i class="fa-solid fa-pause" id="world-pause-icon"></i></button>
         <button id="world-pen" class="hud-btn" title="Pen"><i class="fa-solid fa-pen"></i></button>
+        <button id="world-work" class="hud-btn hidden" title="My work"><i class="fa-solid fa-image"></i></button>
     </div>
     <div class="absolute top-3 left-1/2 -translate-x-1/2 text-center z-40">
         <p id="world-stage" class="text-white font-black text-xl drop-shadow">Level 1-1</p>
@@ -210,12 +219,14 @@
 <div id="work-modal" class="hidden absolute inset-0 z-[90] flex items-center justify-center bg-black/50 p-3">
     <div class="bg-white rounded-3xl w-full max-w-[440px] p-4 flex flex-col gap-3 shadow-2xl max-h-[92vh] overflow-y-auto">
         <p class="font-black text-2xl text-slate-800 text-center">My work</p>
-        <p class="font-bold text-slate-500 text-center text-sm">Share to save this picture</p>
+        <p class="font-bold text-slate-500 text-center text-sm">Share or Print to save this picture</p>
         <img id="work-preview" alt="My work" class="w-full max-h-[52vh] object-contain rounded-2xl bg-orange-50 border-2 border-orange-100">
         <button id="work-share" type="button" class="bubble-btn w-full bg-indigo-500 hover:bg-indigo-600 text-white font-black py-3 rounded-2xl text-xl">Share</button>
+        <button id="work-print" type="button" class="bubble-btn w-full bg-amber-500 hover:bg-amber-600 text-white font-black py-3 rounded-2xl text-xl">Print</button>
         <button id="work-done" type="button" class="bubble-btn w-full bg-emerald-500 hover:bg-emerald-600 text-white font-black py-3 rounded-2xl text-xl">Done</button>
     </div>
 </div>
+<iframe id="work-print-frame" title="Print my work"></iframe>
 
 <div id="trace-view" class="hidden h-screen w-screen overflow-hidden flex flex-col justify-between items-center p-2 sm:p-4 gradient-bg">
 
@@ -676,6 +687,7 @@
         let workRecords = {};
         let workSheetBlob = null;
         let workSheetUrl = '';
+        let workSheetFrom = 'station';
         let penColor = '#1d4ed8';
         let penStyle = 'solid';
         let unlockedPens = [];
@@ -1872,7 +1884,7 @@
             g.fillStyle = '#1e293b';
             g.font = '800 32px "Comic Neue","Comic Sans MS",sans-serif';
             g.textAlign = 'center';
-            g.fillText(avg == null ? 'Finish Level 1-2 to save your writing' : ('Average  ' + avg + '%'), W / 2, H - 48);
+            g.fillText(avg == null ? 'Finish Level 1-2 to save your writing' : ('Average  ' + avg + '%  ·  ' + scores.length + ' / ' + WORDS.length + ' words'), W / 2, H - 48);
 
             const blob = await new Promise(resolve => c.toBlob(resolve, 'image/png'));
             if (!blob) throw new Error('Could not make picture');
@@ -1882,7 +1894,8 @@
             return workSheetUrl;
         }
 
-        async function showWorkSheet() {
+        async function showWorkSheet(from) {
+            workSheetFrom = from || 'station';
             const url = await buildWorkSheet();
             document.getElementById('work-preview').src = url;
             document.getElementById('work-modal').classList.remove('hidden');
@@ -1890,6 +1903,10 @@
 
         function hideWorkSheet() {
             document.getElementById('work-modal').classList.add('hidden');
+            if (workSheetFrom === 'world') {
+                document.getElementById('world-view').classList.remove('hidden');
+                return;
+            }
             showStation();
         }
 
@@ -1910,6 +1927,25 @@
             document.body.appendChild(a);
             a.click();
             a.remove();
+        }
+
+        async function printWorkSheet() {
+            if (!workSheetUrl) await buildWorkSheet();
+            const frame = document.getElementById('work-print-frame');
+            const doc = frame.contentDocument;
+            doc.open();
+            doc.write('<!DOCTYPE html><html><head><title>My work</title><style>@page{margin:10mm} html,body{margin:0;background:#fff} img{display:block;width:100%;height:auto}</style></head><body><img alt="My work" src="' + workSheetUrl + '"></body></html>');
+            doc.close();
+            const img = doc.querySelector('img');
+            const go = () => {
+                try {
+                    frame.contentWindow.focus();
+                    frame.contentWindow.print();
+                } catch (e) {}
+            };
+            if (img && img.complete) go();
+            else if (img) img.onload = go;
+            else go();
         }
 
         function captureLetterInk() {
@@ -2125,6 +2161,8 @@
             document.getElementById('world-stage-name').textContent = w.word;
             const wp = document.getElementById('world-player');
             if (wp) wp.textContent = playerName ? `Hi, ${playerName}!` : '';
+            const worldWork = document.getElementById('world-work');
+            if (worldWork) worldWork.classList.toggle('hidden', !hasWorkRecords());
         }
 
         function openChestLevel(i) {
@@ -2258,7 +2296,7 @@
             writeSave();
             document.getElementById('reward-modal').classList.add('hidden');
             if (allLevelsDone() && hasWorkRecords()) {
-                showWorkSheet().catch(() => showStation());
+                showWorkSheet('station').catch(() => showStation());
             } else {
                 showStation();
             }
@@ -2316,7 +2354,7 @@
             const finished = STAGE_META.filter(m => (stageDone[m.id] || []).length >= WORDS.length).length;
             document.getElementById('stage-progress').textContent = `Completed ${finished}/3 levels`;
             const workBtn = document.getElementById('station-work');
-            if (workBtn) workBtn.classList.toggle('hidden', !(allLevelsDone() && hasWorkRecords()));
+            if (workBtn) workBtn.classList.toggle('hidden', !hasWorkRecords());
         }
 
         function showStation() {
@@ -2415,10 +2453,18 @@
         document.getElementById('station-enter').addEventListener('click', enterStage);
         document.getElementById('station-work').addEventListener('click', () => {
             document.getElementById('station-modal').classList.add('hidden');
-            showWorkSheet().catch(() => showStation());
+            showWorkSheet('station').catch(() => showStation());
+        });
+        document.getElementById('world-work').addEventListener('click', () => {
+            running = false;
+            document.getElementById('hero').classList.add('hero-paused');
+            showWorkSheet('world').catch(() => {});
         });
         document.getElementById('work-share').addEventListener('click', () => {
             shareWorkSheet();
+        });
+        document.getElementById('work-print').addEventListener('click', () => {
+            printWorkSheet();
         });
         document.getElementById('work-done').addEventListener('click', hideWorkSheet);
         document.getElementById('recap-next').addEventListener('click', hideVocabRecap);
