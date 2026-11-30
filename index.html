@@ -684,7 +684,7 @@
             { word: 'grandfather', emoji: '👴' }
         ];
         let playerName = '';
-        let workRecords = {};
+        let workLetters = {};
         let workSheetBlob = null;
         let workSheetUrl = '';
         let workSheetFrom = 'station';
@@ -1374,13 +1374,13 @@
             if (copyMode) {
                 const p = copyProgress();
                 if (!copyIsComplete(p)) {
-                    return { isValid: false, reason: `Copy the whole word (${p.covered}/${p.n})`, accuracy: 0 };
+                    return { isValid: false, reason: `Copy the whole word (${p.covered}/${p.n})`, accuracy: 0, onPath: 0, cover: 0 };
                 }
-                return { isValid: true, reason: '', accuracy: 100 };
+                return { isValid: true, reason: '', accuracy: 100, onPath: 100, cover: 100 };
             }
             if (fontTrace) {
                 if (userPoints.length < 8 || allCheckpointsList.length < 4) {
-                    return { isValid: false, reason: 'Trace the whole word!', accuracy: 0 };
+                    return { isValid: false, reason: 'Trace the whole word!', accuracy: 0, onPath: 0, cover: 0 };
                 }
                 const coverR = strokeRadius * 1.8;
                 const maxD = strokeRadius * 1.7;
@@ -1399,14 +1399,16 @@
                 });
                 const coverage = covered / allCheckpointsList.length;
                 const outRatio = out / userPoints.length;
+                const onPath = Math.round((1 - outRatio) * 100);
+                const cover = Math.round(coverage * 100);
                 const accuracy = Math.round((1 - outRatio) * coverage * 100);
-                if (outRatio > 0.42) return { isValid: false, reason: 'Stay on the letters!', accuracy };
-                if (coverage < 0.48) return { isValid: false, reason: 'Trace the whole word!', accuracy };
-                return { isValid: true, reason: '', accuracy: Math.min(100, Math.max(0, accuracy)) };
+                if (outRatio > 0.42) return { isValid: false, reason: 'Stay on the letters!', accuracy, onPath, cover };
+                if (coverage < 0.48) return { isValid: false, reason: 'Trace the whole word!', accuracy, onPath, cover };
+                return { isValid: true, reason: '', accuracy: Math.min(100, Math.max(0, accuracy)), onPath, cover };
             }
             const template = currentTemplate();
             if (!template || userPoints.length < 5) {
-                return { isValid: false, reason: 'Please trace along the dotted letter!', accuracy: 0 };
+                return { isValid: false, reason: 'Please trace along the dotted letter!', accuracy: 0, onPath: 0, cover: 0 };
             }
 
             const templatePoints = [];
@@ -1450,15 +1452,17 @@
             });
 
             const coverageRatio = coveredTemplateCount / templatePoints.length;
+            const onPath = Math.round((1 - outOfBoundRatio) * 100);
+            const cover = Math.round(coverageRatio * 100);
             const accuracyScore = Math.round((1 - outOfBoundRatio) * coverageRatio * 100);
 
             if (outOfBoundRatio > FAIL_OUT_OF_BOUND) {
-                return { isValid: false, reason: 'Stay on the dotted line!', accuracy: accuracyScore };
+                return { isValid: false, reason: 'Stay on the dotted line!', accuracy: accuracyScore, onPath, cover };
             }
             if (coverageRatio < PASS_COVERAGE) {
-                return { isValid: false, reason: 'Trace the whole letter — follow 1, 2, 3!', accuracy: accuracyScore };
+                return { isValid: false, reason: 'Trace the whole letter — follow 1, 2, 3!', accuracy: accuracyScore, onPath, cover };
             }
-            return { isValid: true, reason: '', accuracy: Math.min(100, Math.max(0, accuracyScore)) };
+            return { isValid: true, reason: '', accuracy: Math.min(100, Math.max(0, accuracyScore)), onPath, cover };
         }
 
         function isAllCheckpointsComplete() {
@@ -1537,7 +1541,7 @@
                 if (result.isValid && result.accuracy >= PASS_ACCURACY) {
                     document.getElementById('score-display').innerText = `${result.accuracy}%`;
                     document.getElementById('score-display').className = 'text-base sm:text-2xl font-black text-emerald-600';
-                    triggerSuccess(result.accuracy);
+                    triggerSuccess(result.accuracy, result);
                 } else if (userPoints.length > 12) {
                     document.getElementById('score-display').innerText = 'Try Again';
                     document.getElementById('score-display').className = 'text-base sm:text-2xl font-black text-rose-500';
@@ -1550,7 +1554,7 @@
                 if (result.isValid && result.accuracy >= PASS_ACCURACY) {
                     document.getElementById('score-display').innerText = `${result.accuracy}%`;
                     document.getElementById('score-display').className = 'text-base sm:text-2xl font-black text-emerald-600';
-                    triggerSuccess(result.accuracy);
+                    triggerSuccess(result.accuracy, result);
                 } else {
                     document.getElementById('score-display').innerText = 'Try Again';
                     document.getElementById('score-display').className = 'text-base sm:text-2xl font-black text-rose-500';
@@ -1570,14 +1574,14 @@
             });
         }
 
-        function triggerSuccess(score) {
+        function triggerSuccess(score, metrics) {
             reviewMode = true;
             render();
             if (currentStage === 3) {
                 letterInk[letterIndex] = captureLetterInk();
             }
-            if (currentStage === 2) {
-                saveWordWork(score);
+            if (currentStage === 1) {
+                saveLetterWork(metrics);
             }
             setNextEnabled(true);
             sound.playSuccess();
@@ -1760,18 +1764,19 @@
         let orderSlots = [];
         let letterInk = [];
 
-        function saveWordWork(score) {
+        function saveLetterWork(metrics) {
             const w = currentWord();
-            workRecords[w.word] = {
-                word: w.word,
-                emoji: w.emoji,
-                accuracy: score,
-                ink: captureLetterInk()
+            if (!workLetters[w.word]) workLetters[w.word] = [];
+            workLetters[w.word][letterIndex] = {
+                ch: currentLetter,
+                ink: captureLetterInk(),
+                onPath: metrics && typeof metrics.onPath === 'number' ? metrics.onPath : null,
+                cover: metrics && typeof metrics.cover === 'number' ? metrics.cover : null
             };
         }
 
         function hasWorkRecords() {
-            return WORDS.some(w => workRecords[w.word] && workRecords[w.word].ink);
+            return WORDS.some(w => (workLetters[w.word] || []).some(L => L && L.ink));
         }
 
         function allLevelsDone() {
@@ -1812,12 +1817,29 @@
             return `family-words-${safe}.png`;
         }
 
+        function scoreTint(n) {
+            if (n == null) return '#94a3b8';
+            if (n >= 80) return '#15803d';
+            if (n >= 55) return '#a16207';
+            return '#be123c';
+        }
+
         async function buildWorkSheet() {
             const W = 1080;
-            const headerH = 168;
-            const rowH = 188;
-            const footerH = 100;
-            const H = headerH + WORDS.length * rowH + footerH;
+            const headerH = 188;
+            const footerH = 110;
+            const cols = 6;
+            const gap = 10;
+            const innerW = W - 72;
+            const cellW = (innerW - gap * (cols - 1)) / cols;
+            const cellH = 200;
+            const titleH = 54;
+            let bodyH = 0;
+            WORDS.forEach(w => {
+                const rows = Math.max(1, Math.ceil(w.word.length / cols));
+                bodyH += titleH + rows * cellH + 18;
+            });
+            const H = headerH + bodyH + footerH;
             const c = document.createElement('canvas');
             c.width = W;
             c.height = H;
@@ -1828,63 +1850,99 @@
             g.fillRect(0, 0, W, 16);
 
             g.fillStyle = '#1e293b';
-            g.font = '800 54px "Comic Neue","Comic Sans MS",sans-serif';
+            g.font = '800 50px "Comic Neue","Comic Sans MS",sans-serif';
             g.textAlign = 'center';
-            g.fillText('Family Words', W / 2, 78);
-            g.font = '700 32px "Comic Neue","Comic Sans MS",sans-serif';
+            g.fillText('Family Words', W / 2, 70);
+            g.font = '700 30px "Comic Neue","Comic Sans MS",sans-serif';
             g.fillStyle = '#4338ca';
-            g.fillText(playerName || 'Student', W / 2, 122);
-            g.font = '700 24px "Comic Neue","Comic Sans MS",sans-serif';
+            g.fillText(playerName || 'Student', W / 2, 110);
+            g.font = '700 22px "Comic Neue","Comic Sans MS",sans-serif';
             g.fillStyle = '#64748b';
-            g.fillText(workDateLabel() + '  ·  Level 1-2 writing', W / 2, 154);
+            g.fillText(workDateLabel() + '  ·  Level 1-1 letters', W / 2, 142);
+            g.font = '700 18px "Comic Neue","Comic Sans MS",sans-serif';
+            g.fillText('On path = stay on the line     Covered = write the whole letter', W / 2, 168);
 
-            const scores = [];
+            const pathScores = [];
+            const coverScores = [];
+            let saved = 0;
+            let totalLetters = 0;
+            let y = headerH;
             for (let i = 0; i < WORDS.length; i++) {
                 const w = WORDS[i];
-                const rec = workRecords[w.word] || {};
-                const y = headerH + i * rowH;
+                const letters = [...w.word];
+                totalLetters += letters.length;
+                const rows = Math.max(1, Math.ceil(letters.length / cols));
+                const blockH = titleH + rows * cellH + 8;
                 g.fillStyle = '#ffffff';
                 g.strokeStyle = '#e2e8f0';
                 g.lineWidth = 3;
-                fillRoundRect(g, 36, y + 10, W - 72, rowH - 20, 24);
+                fillRoundRect(g, 36, y, innerW, blockH, 22);
 
                 g.textAlign = 'left';
-                g.font = '64px "Apple Color Emoji","Segoe UI Emoji",sans-serif';
-                g.fillText(w.emoji, 64, y + 108);
+                g.font = '40px "Apple Color Emoji","Segoe UI Emoji",sans-serif';
+                g.fillText(w.emoji, 56, y + 40);
                 g.fillStyle = '#1e293b';
-                g.font = '800 36px "Comic Neue","Comic Sans MS",sans-serif';
-                g.fillText(w.word, 150, y + 70);
-                const acc = typeof rec.accuracy === 'number' ? rec.accuracy : null;
-                if (acc != null) scores.push(acc);
-                g.fillStyle = acc == null ? '#94a3b8' : (acc >= 80 ? '#15803d' : acc >= 55 ? '#a16207' : '#be123c');
-                g.font = '800 40px "Comic Neue","Comic Sans MS",sans-serif';
-                g.textAlign = 'right';
-                g.fillText(acc == null ? '—' : acc + '%', W - 64, y + 70);
+                g.font = '800 28px "Comic Neue","Comic Sans MS",sans-serif';
+                g.fillText(w.word, 110, y + 38);
 
-                const inkBox = { x: 150, y: y + 88, w: W - 214, h: 84 };
-                g.fillStyle = '#f8fafc';
-                g.strokeStyle = '#e2e8f0';
-                g.lineWidth = 2;
-                fillRoundRect(g, inkBox.x, inkBox.y, inkBox.w, inkBox.h, 12);
-                const img = await loadInkImage(rec.ink);
-                if (img && img.width) {
-                    const scale = Math.min((inkBox.w - 16) / img.width, (inkBox.h - 12) / img.height);
-                    const dw = img.width * scale;
-                    const dh = img.height * scale;
-                    g.drawImage(img, inkBox.x + (inkBox.w - dw) / 2, inkBox.y + (inkBox.h - dh) / 2, dw, dh);
-                } else {
-                    g.fillStyle = '#94a3b8';
-                    g.font = '700 22px "Comic Neue","Comic Sans MS",sans-serif';
+                const recs = workLetters[w.word] || [];
+                for (let li = 0; li < letters.length; li++) {
+                    const rec = recs[li];
+                    const col = li % cols;
+                    const row = Math.floor(li / cols);
+                    const cx = 48 + col * (cellW + gap);
+                    const cy = y + titleH + row * cellH;
+                    g.fillStyle = '#f8fafc';
+                    g.strokeStyle = '#e2e8f0';
+                    g.lineWidth = 2;
+                    fillRoundRect(g, cx, cy, cellW - 6, cellH - 10, 14);
+
+                    const inkBox = { x: cx + 8, y: cy + 8, w: cellW - 22, h: 92 };
+                    g.fillStyle = '#ffffff';
+                    g.strokeStyle = '#e2e8f0';
+                    fillRoundRect(g, inkBox.x, inkBox.y, inkBox.w, inkBox.h, 10);
+                    const img = await loadInkImage(rec && rec.ink);
+                    if (img && img.width) {
+                        const scale = Math.min((inkBox.w - 8) / img.width, (inkBox.h - 8) / img.height);
+                        const dw = img.width * scale;
+                        const dh = img.height * scale;
+                        g.drawImage(img, inkBox.x + (inkBox.w - dw) / 2, inkBox.y + (inkBox.h - dh) / 2, dw, dh);
+                    } else {
+                        g.fillStyle = '#cbd5e1';
+                        g.font = '700 22px "Comic Neue","Comic Sans MS",sans-serif';
+                        g.textAlign = 'center';
+                        g.fillText('—', inkBox.x + inkBox.w / 2, inkBox.y + 54);
+                    }
+
                     g.textAlign = 'center';
-                    g.fillText('No writing saved', inkBox.x + inkBox.w / 2, inkBox.y + 50);
+                    g.fillStyle = '#1e293b';
+                    g.font = '800 26px "Comic Neue","Comic Sans MS",sans-serif';
+                    g.fillText(letters[li], cx + (cellW - 6) / 2, cy + 124);
+
+                    const onPath = rec && typeof rec.onPath === 'number' ? rec.onPath : null;
+                    const cover = rec && typeof rec.cover === 'number' ? rec.cover : null;
+                    if (onPath != null) pathScores.push(onPath);
+                    if (cover != null) coverScores.push(cover);
+                    if (rec && rec.ink) saved++;
+
+                    g.font = '700 16px "Comic Neue","Comic Sans MS",sans-serif';
+                    g.fillStyle = scoreTint(onPath);
+                    g.fillText(onPath == null ? 'On path  —' : ('On path  ' + onPath + '%'), cx + (cellW - 6) / 2, cy + 150);
+                    g.fillStyle = scoreTint(cover);
+                    g.fillText(cover == null ? 'Covered  —' : ('Covered  ' + cover + '%'), cx + (cellW - 6) / 2, cy + 172);
                 }
+                y += blockH + 10;
             }
 
-            const avg = scores.length ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : null;
+            const avgPath = pathScores.length ? Math.round(pathScores.reduce((a, b) => a + b, 0) / pathScores.length) : null;
+            const avgCover = coverScores.length ? Math.round(coverScores.reduce((a, b) => a + b, 0) / coverScores.length) : null;
             g.fillStyle = '#1e293b';
-            g.font = '800 32px "Comic Neue","Comic Sans MS",sans-serif';
+            g.font = '800 26px "Comic Neue","Comic Sans MS",sans-serif';
             g.textAlign = 'center';
-            g.fillText(avg == null ? 'Finish Level 1-2 to save your writing' : ('Average  ' + avg + '%  ·  ' + scores.length + ' / ' + WORDS.length + ' words'), W / 2, H - 48);
+            const foot = avgPath == null
+                ? 'Play Level 1-1 to save each letter'
+                : ('On path  ' + avgPath + '%     Covered  ' + avgCover + '%     ' + saved + ' / ' + totalLetters + ' letters');
+            g.fillText(foot, W / 2, H - 48);
 
             const blob = await new Promise(resolve => c.toBlob(resolve, 'image/png'));
             if (!blob) throw new Error('Could not make picture');
@@ -2599,7 +2657,7 @@
             document.getElementById('player-start').addEventListener('click', () => {
                 playerName = nameInput.value.trim();
                 if (!playerName) return;
-                workRecords = {};
+                workLetters = {};
                 workSheetBlob = null;
                 if (workSheetUrl) {
                     URL.revokeObjectURL(workSheetUrl);
