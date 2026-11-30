@@ -88,6 +88,12 @@
         .pen-swatch { width: 48px; height: 48px; border-radius: 50%; border: 4px solid #fff; box-shadow: 0 0 0 3px #cbd5e1; }
         .pen-swatch.selected { box-shadow: 0 0 0 4px #0f172a; transform: scale(1.08); }
         #player-setup, #player-setup input { touch-action: auto; user-select: text; -webkit-user-select: text; }
+        #work-modal, #work-modal * {
+            touch-action: auto;
+            user-select: auto;
+            -webkit-user-select: auto;
+            -webkit-touch-callout: default;
+        }
     </style>
 </head>
 <body class="h-screen w-screen overflow-hidden">
@@ -112,7 +118,8 @@
         </div>
         <div class="p-4 grid grid-cols-3 gap-2" id="stage-cards"></div>
         <p id="stage-progress" class="text-center font-bold text-slate-600 pb-2">Completed 0/3 levels</p>
-        <div class="px-4 pb-5">
+        <div class="px-4 pb-5 flex flex-col gap-2">
+            <button id="station-work" type="button" class="hidden bubble-btn w-full bg-indigo-500 hover:bg-indigo-600 text-white font-black py-3 rounded-2xl text-xl">My work</button>
             <button id="station-enter" class="bubble-btn w-full bg-emerald-500 hover:bg-emerald-600 text-white font-black py-3 rounded-2xl text-2xl">Enter</button>
         </div>
     </div>
@@ -197,6 +204,16 @@
         <p class="font-black text-slate-700 pt-1">Reward pens</p>
         <div id="pen-picker-rewards" class="grid grid-cols-3 gap-2"></div>
         <button id="pen-picker-done" type="button" class="bubble-btn w-full bg-emerald-500 hover:bg-emerald-600 text-white font-black py-3 rounded-2xl text-xl">Done</button>
+    </div>
+</div>
+
+<div id="work-modal" class="hidden absolute inset-0 z-[90] flex items-center justify-center bg-black/50 p-3">
+    <div class="bg-white rounded-3xl w-full max-w-[440px] p-4 flex flex-col gap-3 shadow-2xl max-h-[92vh] overflow-y-auto">
+        <p class="font-black text-2xl text-slate-800 text-center">My work</p>
+        <p class="font-bold text-slate-500 text-center text-sm">Share to save this picture</p>
+        <img id="work-preview" alt="My work" class="w-full max-h-[52vh] object-contain rounded-2xl bg-orange-50 border-2 border-orange-100">
+        <button id="work-share" type="button" class="bubble-btn w-full bg-indigo-500 hover:bg-indigo-600 text-white font-black py-3 rounded-2xl text-xl">Share</button>
+        <button id="work-done" type="button" class="bubble-btn w-full bg-emerald-500 hover:bg-emerald-600 text-white font-black py-3 rounded-2xl text-xl">Done</button>
     </div>
 </div>
 
@@ -656,6 +673,9 @@
             { word: 'grandfather', emoji: '👴' }
         ];
         let playerName = '';
+        let workRecords = {};
+        let workSheetBlob = null;
+        let workSheetUrl = '';
         let penColor = '#1d4ed8';
         let penStyle = 'solid';
         let unlockedPens = [];
@@ -1544,6 +1564,9 @@
             if (currentStage === 3) {
                 letterInk[letterIndex] = captureLetterInk();
             }
+            if (currentStage === 2) {
+                saveWordWork(score);
+            }
             setNextEnabled(true);
             sound.playSuccess();
             document.getElementById('modal-score').innerText = `${score}%`;
@@ -1724,6 +1747,170 @@
         let orderBank = [];
         let orderSlots = [];
         let letterInk = [];
+
+        function saveWordWork(score) {
+            const w = currentWord();
+            workRecords[w.word] = {
+                word: w.word,
+                emoji: w.emoji,
+                accuracy: score,
+                ink: captureLetterInk()
+            };
+        }
+
+        function hasWorkRecords() {
+            return WORDS.some(w => workRecords[w.word] && workRecords[w.word].ink);
+        }
+
+        function allLevelsDone() {
+            return STAGE_META.every(m => (stageDone[m.id] || []).length >= WORDS.length);
+        }
+
+        function fillRoundRect(g, x, y, w, h, r) {
+            g.beginPath();
+            if (typeof g.roundRect === 'function') g.roundRect(x, y, w, h, r);
+            else g.rect(x, y, w, h);
+            g.fill();
+            g.stroke();
+        }
+
+        function loadInkImage(src) {
+            return new Promise(resolve => {
+                if (!src) {
+                    resolve(null);
+                    return;
+                }
+                const img = new Image();
+                img.onload = () => resolve(img);
+                img.onerror = () => resolve(null);
+                img.src = src;
+            });
+        }
+
+        function workDateLabel() {
+            try {
+                return new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+            } catch (e) {
+                return '';
+            }
+        }
+
+        function workFileName() {
+            const safe = (playerName || 'student').replace(/[^\w\-]+/g, '_').slice(0, 24);
+            return `family-words-${safe}.png`;
+        }
+
+        async function buildWorkSheet() {
+            const W = 1080;
+            const headerH = 168;
+            const rowH = 188;
+            const footerH = 100;
+            const H = headerH + WORDS.length * rowH + footerH;
+            const c = document.createElement('canvas');
+            c.width = W;
+            c.height = H;
+            const g = c.getContext('2d');
+            g.fillStyle = '#fff7ed';
+            g.fillRect(0, 0, W, H);
+            g.fillStyle = '#4f46e5';
+            g.fillRect(0, 0, W, 16);
+
+            g.fillStyle = '#1e293b';
+            g.font = '800 54px "Comic Neue","Comic Sans MS",sans-serif';
+            g.textAlign = 'center';
+            g.fillText('Family Words', W / 2, 78);
+            g.font = '700 32px "Comic Neue","Comic Sans MS",sans-serif';
+            g.fillStyle = '#4338ca';
+            g.fillText(playerName || 'Student', W / 2, 122);
+            g.font = '700 24px "Comic Neue","Comic Sans MS",sans-serif';
+            g.fillStyle = '#64748b';
+            g.fillText(workDateLabel() + '  ·  Level 1-2 writing', W / 2, 154);
+
+            const scores = [];
+            for (let i = 0; i < WORDS.length; i++) {
+                const w = WORDS[i];
+                const rec = workRecords[w.word] || {};
+                const y = headerH + i * rowH;
+                g.fillStyle = '#ffffff';
+                g.strokeStyle = '#e2e8f0';
+                g.lineWidth = 3;
+                fillRoundRect(g, 36, y + 10, W - 72, rowH - 20, 24);
+
+                g.textAlign = 'left';
+                g.font = '64px "Apple Color Emoji","Segoe UI Emoji",sans-serif';
+                g.fillText(w.emoji, 64, y + 108);
+                g.fillStyle = '#1e293b';
+                g.font = '800 36px "Comic Neue","Comic Sans MS",sans-serif';
+                g.fillText(w.word, 150, y + 70);
+                const acc = typeof rec.accuracy === 'number' ? rec.accuracy : null;
+                if (acc != null) scores.push(acc);
+                g.fillStyle = acc == null ? '#94a3b8' : (acc >= 80 ? '#15803d' : acc >= 55 ? '#a16207' : '#be123c');
+                g.font = '800 40px "Comic Neue","Comic Sans MS",sans-serif';
+                g.textAlign = 'right';
+                g.fillText(acc == null ? '—' : acc + '%', W - 64, y + 70);
+
+                const inkBox = { x: 150, y: y + 88, w: W - 214, h: 84 };
+                g.fillStyle = '#f8fafc';
+                g.strokeStyle = '#e2e8f0';
+                g.lineWidth = 2;
+                fillRoundRect(g, inkBox.x, inkBox.y, inkBox.w, inkBox.h, 12);
+                const img = await loadInkImage(rec.ink);
+                if (img && img.width) {
+                    const scale = Math.min((inkBox.w - 16) / img.width, (inkBox.h - 12) / img.height);
+                    const dw = img.width * scale;
+                    const dh = img.height * scale;
+                    g.drawImage(img, inkBox.x + (inkBox.w - dw) / 2, inkBox.y + (inkBox.h - dh) / 2, dw, dh);
+                } else {
+                    g.fillStyle = '#94a3b8';
+                    g.font = '700 22px "Comic Neue","Comic Sans MS",sans-serif';
+                    g.textAlign = 'center';
+                    g.fillText('No writing saved', inkBox.x + inkBox.w / 2, inkBox.y + 50);
+                }
+            }
+
+            const avg = scores.length ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : null;
+            g.fillStyle = '#1e293b';
+            g.font = '800 32px "Comic Neue","Comic Sans MS",sans-serif';
+            g.textAlign = 'center';
+            g.fillText(avg == null ? 'Finish Level 1-2 to save your writing' : ('Average  ' + avg + '%'), W / 2, H - 48);
+
+            const blob = await new Promise(resolve => c.toBlob(resolve, 'image/png'));
+            if (!blob) throw new Error('Could not make picture');
+            if (workSheetUrl) URL.revokeObjectURL(workSheetUrl);
+            workSheetBlob = blob;
+            workSheetUrl = URL.createObjectURL(blob);
+            return workSheetUrl;
+        }
+
+        async function showWorkSheet() {
+            const url = await buildWorkSheet();
+            document.getElementById('work-preview').src = url;
+            document.getElementById('work-modal').classList.remove('hidden');
+        }
+
+        function hideWorkSheet() {
+            document.getElementById('work-modal').classList.add('hidden');
+            showStation();
+        }
+
+        async function shareWorkSheet() {
+            if (!workSheetBlob) await buildWorkSheet();
+            const file = new File([workSheetBlob], workFileName(), { type: 'image/png' });
+            try {
+                if (navigator.canShare && navigator.canShare({ files: [file] })) {
+                    await navigator.share({ files: [file], title: 'My work' });
+                    return;
+                }
+            } catch (e) {
+                if (e && e.name === 'AbortError') return;
+            }
+            const a = document.createElement('a');
+            a.href = workSheetUrl;
+            a.download = workFileName();
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+        }
 
         function captureLetterInk() {
             if (userPoints.length < 2) return '';
@@ -2070,7 +2257,11 @@
             penStyle = id;
             writeSave();
             document.getElementById('reward-modal').classList.add('hidden');
-            showStation();
+            if (allLevelsDone() && hasWorkRecords()) {
+                showWorkSheet().catch(() => showStation());
+            } else {
+                showStation();
+            }
         }
 
         function finishWordLevel() {
@@ -2124,6 +2315,8 @@
             });
             const finished = STAGE_META.filter(m => (stageDone[m.id] || []).length >= WORDS.length).length;
             document.getElementById('stage-progress').textContent = `Completed ${finished}/3 levels`;
+            const workBtn = document.getElementById('station-work');
+            if (workBtn) workBtn.classList.toggle('hidden', !(allLevelsDone() && hasWorkRecords()));
         }
 
         function showStation() {
@@ -2220,6 +2413,14 @@
         });
 
         document.getElementById('station-enter').addEventListener('click', enterStage);
+        document.getElementById('station-work').addEventListener('click', () => {
+            document.getElementById('station-modal').classList.add('hidden');
+            showWorkSheet().catch(() => showStation());
+        });
+        document.getElementById('work-share').addEventListener('click', () => {
+            shareWorkSheet();
+        });
+        document.getElementById('work-done').addEventListener('click', hideWorkSheet);
         document.getElementById('recap-next').addEventListener('click', hideVocabRecap);
         document.getElementById('recap-speak').addEventListener('click', () => {
             const w = document.getElementById('recap-word').textContent;
@@ -2352,6 +2553,12 @@
             document.getElementById('player-start').addEventListener('click', () => {
                 playerName = nameInput.value.trim();
                 if (!playerName) return;
+                workRecords = {};
+                workSheetBlob = null;
+                if (workSheetUrl) {
+                    URL.revokeObjectURL(workSheetUrl);
+                    workSheetUrl = '';
+                }
                 applyPlayer();
                 document.getElementById('player-setup').classList.add('hidden');
                 showStation();
