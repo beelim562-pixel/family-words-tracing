@@ -685,6 +685,7 @@
         ];
         let playerName = '';
         let workLetters = {};
+        let workWords = {};
         let workSheetBlob = null;
         let workSheetUrl = '';
         let workSheetFrom = 'station';
@@ -1583,6 +1584,9 @@
             if (currentStage === 1) {
                 saveLetterWork(metrics);
             }
+            if (currentStage === 2) {
+                saveWordWork(metrics);
+            }
             setNextEnabled(true);
             sound.playSuccess();
             document.getElementById('modal-score').innerText = `${score}%`;
@@ -1775,8 +1779,21 @@
             };
         }
 
+        function saveWordWork(metrics) {
+            const w = currentWord();
+            workWords[w.word] = {
+                word: w.word,
+                ink: captureLetterInk(),
+                onPath: metrics && typeof metrics.onPath === 'number' ? metrics.onPath : null,
+                cover: metrics && typeof metrics.cover === 'number' ? metrics.cover : null
+            };
+        }
+
         function hasWorkRecords() {
-            return WORDS.some(w => (workLetters[w.word] || []).some(L => L && L.ink));
+            return WORDS.some(w =>
+                (workLetters[w.word] || []).some(L => L && L.ink) ||
+                (workWords[w.word] && workWords[w.word].ink)
+            );
         }
 
         function allLevelsDone() {
@@ -1834,10 +1851,11 @@
             const cellW = (innerW - gap * (cols - 1)) / cols;
             const cellH = 200;
             const titleH = 54;
+            const wordStripH = 118;
             let bodyH = 0;
             WORDS.forEach(w => {
                 const rows = Math.max(1, Math.ceil(w.word.length / cols));
-                bodyH += titleH + rows * cellH + 18;
+                bodyH += titleH + rows * cellH + wordStripH + 18;
             });
             const H = headerH + bodyH + footerH;
             const c = document.createElement('canvas');
@@ -1858,13 +1876,14 @@
             g.fillText(playerName || 'Student', W / 2, 110);
             g.font = '700 22px "Comic Neue","Comic Sans MS",sans-serif';
             g.fillStyle = '#64748b';
-            g.fillText(workDateLabel() + '  ·  Level 1-1 letters', W / 2, 142);
+            g.fillText(workDateLabel() + '  ·  Level 1-1 letters  ·  Level 1-2 words', W / 2, 142);
             g.font = '700 18px "Comic Neue","Comic Sans MS",sans-serif';
             g.fillText('On path = stay on the line     Covered = write the whole letter', W / 2, 168);
 
             const pathScores = [];
             const coverScores = [];
-            let saved = 0;
+            let savedLetters = 0;
+            let savedWords = 0;
             let totalLetters = 0;
             let y = headerH;
             for (let i = 0; i < WORDS.length; i++) {
@@ -1872,7 +1891,7 @@
                 const letters = [...w.word];
                 totalLetters += letters.length;
                 const rows = Math.max(1, Math.ceil(letters.length / cols));
-                const blockH = titleH + rows * cellH + 8;
+                const blockH = titleH + rows * cellH + wordStripH + 8;
                 g.fillStyle = '#ffffff';
                 g.strokeStyle = '#e2e8f0';
                 g.lineWidth = 3;
@@ -1923,7 +1942,7 @@
                     const cover = rec && typeof rec.cover === 'number' ? rec.cover : null;
                     if (onPath != null) pathScores.push(onPath);
                     if (cover != null) coverScores.push(cover);
-                    if (rec && rec.ink) saved++;
+                    if (rec && rec.ink) savedLetters++;
 
                     g.font = '700 16px "Comic Neue","Comic Sans MS",sans-serif';
                     g.fillStyle = scoreTint(onPath);
@@ -1931,6 +1950,42 @@
                     g.fillStyle = scoreTint(cover);
                     g.fillText(cover == null ? 'Covered  —' : ('Covered  ' + cover + '%'), cx + (cellW - 6) / 2, cy + 172);
                 }
+
+                const wordRec = workWords[w.word] || {};
+                const stripY = y + titleH + rows * cellH;
+                g.fillStyle = '#eef2ff';
+                g.strokeStyle = '#c7d2fe';
+                g.lineWidth = 2;
+                fillRoundRect(g, 48, stripY, innerW - 24, wordStripH - 16, 14);
+                g.fillStyle = '#4338ca';
+                g.font = '800 18px "Comic Neue","Comic Sans MS",sans-serif';
+                g.textAlign = 'left';
+                g.fillText('1-2 word', 64, stripY + 28);
+                const wInk = { x: 180, y: stripY + 12, w: innerW - 420, h: wordStripH - 40 };
+                g.fillStyle = '#ffffff';
+                g.strokeStyle = '#e2e8f0';
+                fillRoundRect(g, wInk.x, wInk.y, wInk.w, wInk.h, 10);
+                const wImg = await loadInkImage(wordRec.ink);
+                if (wImg && wImg.width) {
+                    const scale = Math.min((wInk.w - 10) / wImg.width, (wInk.h - 8) / wImg.height);
+                    const dw = wImg.width * scale;
+                    const dh = wImg.height * scale;
+                    g.drawImage(wImg, wInk.x + (wInk.w - dw) / 2, wInk.y + (wInk.h - dh) / 2, dw, dh);
+                } else {
+                    g.fillStyle = '#cbd5e1';
+                    g.font = '700 22px "Comic Neue","Comic Sans MS",sans-serif';
+                    g.textAlign = 'center';
+                    g.fillText('—', wInk.x + wInk.w / 2, wInk.y + wInk.h / 2 + 8);
+                }
+                const wPath = typeof wordRec.onPath === 'number' ? wordRec.onPath : null;
+                const wCover = typeof wordRec.cover === 'number' ? wordRec.cover : null;
+                if (wordRec.ink) savedWords++;
+                g.textAlign = 'left';
+                g.font = '700 18px "Comic Neue","Comic Sans MS",sans-serif';
+                g.fillStyle = scoreTint(wPath);
+                g.fillText(wPath == null ? 'On path  —' : ('On path  ' + wPath + '%'), W - 250, stripY + 40);
+                g.fillStyle = scoreTint(wCover);
+                g.fillText(wCover == null ? 'Covered  —' : ('Covered  ' + wCover + '%'), W - 250, stripY + 68);
                 y += blockH + 10;
             }
 
@@ -1939,9 +1994,11 @@
             g.fillStyle = '#1e293b';
             g.font = '800 26px "Comic Neue","Comic Sans MS",sans-serif';
             g.textAlign = 'center';
-            const foot = avgPath == null
-                ? 'Play Level 1-1 to save each letter'
-                : ('On path  ' + avgPath + '%     Covered  ' + avgCover + '%     ' + saved + ' / ' + totalLetters + ' letters');
+            const foot = (avgPath == null && savedWords === 0)
+                ? 'Play Level 1-1 or 1-2 to save writing'
+                : ('Letters  ' + savedLetters + '/' + totalLetters +
+                    (avgPath == null ? '' : ('     On path  ' + avgPath + '%     Covered  ' + avgCover + '%')) +
+                    '     Words  ' + savedWords + '/' + WORDS.length);
             g.fillText(foot, W / 2, H - 48);
 
             const blob = await new Promise(resolve => c.toBlob(resolve, 'image/png'));
@@ -2658,6 +2715,7 @@
                 playerName = nameInput.value.trim();
                 if (!playerName) return;
                 workLetters = {};
+                workWords = {};
                 workSheetBlob = null;
                 if (workSheetUrl) {
                     URL.revokeObjectURL(workSheetUrl);
