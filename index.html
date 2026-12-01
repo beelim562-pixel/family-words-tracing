@@ -128,6 +128,7 @@
         <p id="stage-progress" class="text-center font-bold text-slate-600 pb-2">Completed 0/3 levels</p>
         <div class="px-4 pb-5 flex flex-col gap-2">
             <button id="station-work" type="button" class="hidden bubble-btn w-full bg-indigo-500 hover:bg-indigo-600 text-white font-black py-3 rounded-2xl text-xl">My work</button>
+            <button id="station-test" type="button" class="bubble-btn w-full bg-violet-500 hover:bg-violet-600 text-white font-black py-3 rounded-2xl text-xl">Handwriting test</button>
             <button id="station-enter" class="bubble-btn w-full bg-emerald-500 hover:bg-emerald-600 text-white font-black py-3 rounded-2xl text-2xl">Enter</button>
         </div>
     </div>
@@ -232,6 +233,9 @@
 
     <header id="trace-header" class="w-full max-w-4xl flex justify-between items-center bg-white/80 backdrop-blur-md rounded-3xl p-2.5 sm:p-4 shadow-lg border-2 border-white/90">
         <div class="flex items-center gap-2 sm:gap-3">
+        <button id="trace-home" type="button" class="hidden bubble-btn bg-slate-700 hover:bg-slate-800 text-white font-bold py-2 sm:py-2.5 px-3 rounded-2xl text-base sm:text-lg" title="Home">
+            <i class="fa-solid fa-house"></i>
+        </button>
             <div class="w-9 h-9 sm:w-12 sm:h-12 bg-sky-400 rounded-2xl flex items-center justify-center text-white text-lg sm:text-2xl shadow-inner">
                 <i class="fa-solid fa-pen-nib"></i>
             </div>
@@ -686,6 +690,7 @@
         let playerName = '';
         let workLetters = {};
         let workWords = {};
+        let workWrites = {};
         let workSheetBlob = null;
         let workSheetUrl = '';
         let workSheetFrom = 'station';
@@ -715,6 +720,7 @@
         let selectedStage = 1;
         let unlockedStage = 1;
         let stageDone = { 1: [], 2: [], 3: [] };
+        let writeTest = false;
         let copyMode = false;
         let fontTrace = false;
         let isDrawing = false;
@@ -865,7 +871,7 @@
             const main = document.getElementById('trace-main');
             const nav = document.getElementById('trace-nav');
             const review = document.getElementById('review-bar');
-            const wide = currentStage === 2;
+            const wide = currentStage === 2 || writeTest;
             [banner, nav, review].forEach(el => {
                 if (!el) return;
                 el.classList.toggle(WIDE_MAX, wide);
@@ -1365,7 +1371,7 @@
         function updateCopyHud() {
             if (!copyMode || reviewMode) return;
             const p = copyProgress();
-            document.getElementById('score-display').innerText = p.ready ? 'Lift to finish' : `Copy ${p.covered}/${p.n}`;
+            document.getElementById('score-display').innerText = p.ready ? 'Lift to finish' : `${writeTest ? 'Write' : 'Copy'} ${p.covered}/${p.n}`;
             document.getElementById('score-display').className = p.ready
                 ? 'text-base sm:text-2xl font-black text-emerald-600'
                 : 'text-base sm:text-2xl font-black text-indigo-600';
@@ -1532,7 +1538,7 @@
                     document.getElementById('score-display').className = 'text-base sm:text-2xl font-black text-emerald-600';
                     triggerSuccess(100);
                 } else {
-                    document.getElementById('score-display').innerText = `Copy ${p.covered}/${p.n}`;
+                    document.getElementById('score-display').innerText = `Write ${p.covered}/${p.n}`;
                     document.getElementById('score-display').className = 'text-base sm:text-2xl font-black text-indigo-600';
                 }
                 return;
@@ -1587,9 +1593,12 @@
             if (currentStage === 2) {
                 saveWordWork(metrics);
             }
+            if (writeTest) {
+                saveWriteWork();
+            }
             setNextEnabled(true);
             sound.playSuccess();
-            document.getElementById('modal-score').innerText = `${score}%`;
+            document.getElementById('modal-score').innerText = writeTest ? 'Saved' : `${score}%`;
             document.getElementById('review-bar').classList.remove('hidden');
             if (typeof confetti === 'function') {
                 confetti({ particleCount: 120, spread: 80, origin: { y: 0.6 } });
@@ -1616,13 +1625,21 @@
             document.getElementById('word-emoji').textContent = w.emoji;
             document.getElementById('emoji-badge').textContent = w.emoji;
             document.getElementById('word-preview').textContent = w.word;
-            document.getElementById('letter-hint').textContent =
+            const sample = document.getElementById('copy-sample');
+            const hint = document.getElementById('letter-hint');
+            if (writeTest) {
+                hint.classList.add('hidden');
+                sample.classList.remove('hidden');
+                sample.textContent = w.word;
+                document.getElementById('word-letters').innerHTML = '';
+                return;
+            }
+            hint.textContent =
                 currentStage === 1 ? `Trace: ${currentLetter}` :
                 currentStage === 2 ? 'Trace the whole word' :
                 `Card ${letterIndex + 1}/${w.word.length}`;
-            const sample = document.getElementById('copy-sample');
             sample.classList.add('hidden');
-            document.getElementById('letter-hint').classList.remove('hidden');
+            hint.classList.remove('hidden');
             document.getElementById('word-letters').innerHTML = [...w.word].map((ch, i) => {
                 if (currentStage === 2) {
                     return `<span class="text-indigo-600">${ch}</span>`;
@@ -1635,6 +1652,26 @@
 
         function loadCurrentGlyph() {
             const w = currentWord();
+            if (writeTest) {
+                copyMode = true;
+                fontTrace = false;
+                currentLetter = w.word[0];
+                activeTemplate = { strokes: [] };
+                strokeRadius = 18;
+                hitRadius = 42;
+                applyCanvasLayout();
+                document.getElementById('undo-btn').classList.remove('hidden');
+                document.getElementById('undo-retry-btn').classList.remove('hidden');
+                document.getElementById('trace-home').classList.remove('hidden');
+                resetCanvas();
+                initWordSelector();
+                updateWordUI();
+                document.getElementById('review-caption').textContent = 'Your writing!';
+                sound.speakWord(w.word);
+                setTimeout(() => resizeCanvas(), 40);
+                return;
+            }
+            document.getElementById('trace-home').classList.add('hidden');
             copyMode = currentStage === 3;
             if (currentStage === 2) {
                 currentLetter = w.word[0];
@@ -1658,7 +1695,7 @@
                 hitRadius = 48;
             }
             applyCanvasLayout();
-            const showUndo = currentStage === 2;
+            const showUndo = currentStage === 2 || writeTest;
             document.getElementById('undo-btn').classList.toggle('hidden', !showUndo);
             document.getElementById('undo-retry-btn').classList.toggle('hidden', !showUndo);
             resetCanvas();
@@ -1741,6 +1778,22 @@
 
         function navigateLetter(delta) {
             if (delta > 0 && !reviewMode) return;
+            if (writeTest) {
+                if (delta > 0) {
+                    if (wordIndex < WORDS.length - 1) {
+                        wordIndex++;
+                        letterIndex = 0;
+                        loadCurrentGlyph();
+                    } else {
+                        endWriteTest(true);
+                    }
+                } else if (wordIndex > 0) {
+                    wordIndex--;
+                    letterIndex = 0;
+                    loadCurrentGlyph();
+                }
+                return;
+            }
             const len = currentWord().word.length;
             if (delta > 0) {
                 if (currentStage === 2) {
@@ -1789,10 +1842,19 @@
             };
         }
 
+        function saveWriteWork() {
+            const w = currentWord();
+            workWrites[w.word] = {
+                word: w.word,
+                ink: captureLetterInk()
+            };
+        }
+
         function hasWorkRecords() {
             return WORDS.some(w =>
                 (workLetters[w.word] || []).some(L => L && L.ink) ||
-                (workWords[w.word] && workWords[w.word].ink)
+                (workWords[w.word] && workWords[w.word].ink) ||
+                (workWrites[w.word] && workWrites[w.word].ink)
             );
         }
 
@@ -1852,10 +1914,11 @@
             const cellH = 200;
             const titleH = 54;
             const wordStripH = 118;
+            const writeStripH = 118;
             let bodyH = 0;
             WORDS.forEach(w => {
                 const rows = Math.max(1, Math.ceil(w.word.length / cols));
-                bodyH += titleH + rows * cellH + wordStripH + 18;
+                bodyH += titleH + rows * cellH + wordStripH + writeStripH + 18;
             });
             const H = headerH + bodyH + footerH;
             const c = document.createElement('canvas');
@@ -1876,7 +1939,7 @@
             g.fillText(playerName || 'Student', W / 2, 110);
             g.font = '700 22px "Comic Neue","Comic Sans MS",sans-serif';
             g.fillStyle = '#64748b';
-            g.fillText(workDateLabel() + '  ·  Level 1-1 letters  ·  Level 1-2 words', W / 2, 142);
+            g.fillText(workDateLabel() + '  ·  1-1 letters  ·  1-2 words  ·  Write test', W / 2, 142);
             g.font = '700 18px "Comic Neue","Comic Sans MS",sans-serif';
             g.fillText('On path = stay on the line     Covered = write the whole letter', W / 2, 168);
 
@@ -1884,6 +1947,7 @@
             const coverScores = [];
             let savedLetters = 0;
             let savedWords = 0;
+            let savedWrites = 0;
             let totalLetters = 0;
             let y = headerH;
             for (let i = 0; i < WORDS.length; i++) {
@@ -1891,7 +1955,7 @@
                 const letters = [...w.word];
                 totalLetters += letters.length;
                 const rows = Math.max(1, Math.ceil(letters.length / cols));
-                const blockH = titleH + rows * cellH + wordStripH + 8;
+                const blockH = titleH + rows * cellH + wordStripH + writeStripH + 8;
                 g.fillStyle = '#ffffff';
                 g.strokeStyle = '#e2e8f0';
                 g.lineWidth = 3;
@@ -1986,6 +2050,34 @@
                 g.fillText(wPath == null ? 'On path  —' : ('On path  ' + wPath + '%'), W - 250, stripY + 40);
                 g.fillStyle = scoreTint(wCover);
                 g.fillText(wCover == null ? 'Covered  —' : ('Covered  ' + wCover + '%'), W - 250, stripY + 68);
+
+                const writeRec = workWrites[w.word] || {};
+                const writeY = stripY + wordStripH - 8;
+                g.fillStyle = '#f5f3ff';
+                g.strokeStyle = '#ddd6fe';
+                g.lineWidth = 2;
+                fillRoundRect(g, 48, writeY, innerW - 24, writeStripH - 16, 14);
+                g.fillStyle = '#6d28d9';
+                g.font = '800 18px "Comic Neue","Comic Sans MS",sans-serif';
+                g.textAlign = 'left';
+                g.fillText('Write', 64, writeY + 28);
+                const wrInk = { x: 180, y: writeY + 12, w: innerW - 280, h: writeStripH - 40 };
+                g.fillStyle = '#ffffff';
+                g.strokeStyle = '#e2e8f0';
+                fillRoundRect(g, wrInk.x, wrInk.y, wrInk.w, wrInk.h, 10);
+                const wrImg = await loadInkImage(writeRec.ink);
+                if (wrImg && wrImg.width) {
+                    const scale = Math.min((wrInk.w - 10) / wrImg.width, (wrInk.h - 8) / wrImg.height);
+                    const dw = wrImg.width * scale;
+                    const dh = wrImg.height * scale;
+                    g.drawImage(wrImg, wrInk.x + (wrInk.w - dw) / 2, wrInk.y + (wrInk.h - dh) / 2, dw, dh);
+                    savedWrites++;
+                } else {
+                    g.fillStyle = '#cbd5e1';
+                    g.font = '700 22px "Comic Neue","Comic Sans MS",sans-serif';
+                    g.textAlign = 'center';
+                    g.fillText('—', wrInk.x + wrInk.w / 2, wrInk.y + wrInk.h / 2 + 8);
+                }
                 y += blockH + 10;
             }
 
@@ -1994,11 +2086,12 @@
             g.fillStyle = '#1e293b';
             g.font = '800 26px "Comic Neue","Comic Sans MS",sans-serif';
             g.textAlign = 'center';
-            const foot = (avgPath == null && savedWords === 0)
-                ? 'Play Level 1-1 or 1-2 to save writing'
+            const foot = (avgPath == null && savedWords === 0 && savedWrites === 0)
+                ? 'Play 1-1, 1-2 or Handwriting test to save writing'
                 : ('Letters  ' + savedLetters + '/' + totalLetters +
                     (avgPath == null ? '' : ('     On path  ' + avgPath + '%     Covered  ' + avgCover + '%')) +
-                    '     Words  ' + savedWords + '/' + WORDS.length);
+                    '     Words  ' + savedWords + '/' + WORDS.length +
+                    '     Write  ' + savedWrites + '/' + WORDS.length);
             g.fillText(foot, W / 2, H - 48);
 
             const blob = await new Promise(resolve => c.toBlob(resolve, 'image/png'));
@@ -2482,9 +2575,37 @@
         function enterStage() {
             if (selectedStage > unlockedStage) return;
             currentStage = selectedStage;
+            writeTest = false;
+            copyMode = false;
             document.getElementById('station-modal').classList.add('hidden');
             resetWorld();
             running = true;
+        }
+
+        function startWriteTest() {
+            writeTest = true;
+            inLevel = true;
+            running = false;
+            wordIndex = 0;
+            letterIndex = 0;
+            document.getElementById('station-modal').classList.add('hidden');
+            document.getElementById('world-view').classList.add('hidden');
+            document.getElementById('trace-view').classList.remove('hidden');
+            loadCurrentGlyph();
+        }
+
+        function endWriteTest(showSheet) {
+            writeTest = false;
+            copyMode = false;
+            inLevel = false;
+            document.getElementById('trace-view').classList.add('hidden');
+            document.getElementById('trace-home').classList.add('hidden');
+            document.getElementById('world-view').classList.remove('hidden');
+            if (showSheet && hasWorkRecords()) {
+                showWorkSheet('station').catch(() => showStation());
+            } else {
+                showStation();
+            }
         }
 
         function resetWorld() {
@@ -2527,8 +2648,8 @@
         document.getElementById('next-btn').addEventListener('click', () => navigateLetter(1));
         document.getElementById('retry-btn').addEventListener('click', resetCanvas);
         document.getElementById('speaker-btn').addEventListener('click', () => {
-            if (currentStage === 1) sound.speakLetter(currentLetter);
-            else sound.speakWord(currentWord().word);
+            if (writeTest || currentStage !== 1) sound.speakWord(currentWord().word);
+            else sound.speakLetter(currentLetter);
         });
         document.getElementById('letter-title-box').addEventListener('click', () => sound.speakWord(currentWord().word));
 
@@ -2566,6 +2687,8 @@
         });
 
         document.getElementById('station-enter').addEventListener('click', enterStage);
+        document.getElementById('station-test').addEventListener('click', startWriteTest);
+        document.getElementById('trace-home').addEventListener('click', () => endWriteTest(false));
         document.getElementById('station-work').addEventListener('click', () => {
             document.getElementById('station-modal').classList.add('hidden');
             showWorkSheet('station').catch(() => showStation());
@@ -2716,6 +2839,7 @@
                 if (!playerName) return;
                 workLetters = {};
                 workWords = {};
+                workWrites = {};
                 workSheetBlob = null;
                 if (workSheetUrl) {
                     URL.revokeObjectURL(workSheetUrl);
